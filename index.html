@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>МАЗИН — Твой личный маркетплейс</title>
+    
+    <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-database-compat.js"></script>
+    
+    <script src="config.js"></script>
+
+    <style>
+        :root {
+            --primary: #2ecc71;
+            --dark: #121212;
+            --light-bg: #f8f9fa;
+            --text-main: #2d3436;
+        }
+
+        body { font-family: 'Inter', system-ui, sans-serif; margin: 0; background: var(--light-bg); color: var(--text-main); line-height: 1.6; }
+
+        header { background: var(--dark); color: white; padding: 60px 20px; text-align: center; box-shadow: 0 4px 20px rgba(0,0,0,0.2); }
+        header h1 { margin: 0; font-size: 3rem; font-weight: 800; letter-spacing: -1px; }
+        header p { opacity: 0.7; font-size: 1.1rem; margin-top: 10px; }
+
+        .search-container { max-width: 600px; margin: -30px auto 30px; padding: 0 20px; position: relative; z-index: 10; }
+        #searchInput { width: 100%; padding: 15px 25px; border-radius: 30px; border: none; box-shadow: 0 10px 25px rgba(0,0,0,0.1); font-size: 1rem; outline: none; box-sizing: border-box; }
+
+        .admin-trigger { position: fixed; bottom: 20px; right: 20px; background: var(--dark); color: white; border: none; width: 50px; height: 50px; border-radius: 50%; cursor: pointer; font-size: 20px; box-shadow: 0 5px 15px rgba(0,0,0,0.3); z-index: 100; transition: 0.3s; }
+        .admin-trigger:hover { transform: scale(1.1); background: var(--primary); }
+
+        #adminPanel { display: none; background: white; max-width: 450px; margin: 20px auto; padding: 30px; border-radius: 20px; box-shadow: 0 20px 40px rgba(0,0,0,0.15); }
+        .admin-panel input { width: 100%; padding: 12px; margin: 10px 0; border: 1px solid #eee; border-radius: 10px; background: #f9f9f9; box-sizing: border-box; }
+        .add-btn { background: var(--primary); color: white; border: none; padding: 15px; width: 100%; border-radius: 10px; cursor: pointer; font-weight: bold; margin-top: 10px; transition: 0.2s; }
+
+        .container { max-width: 1200px; margin: 40px auto; padding: 0 20px; }
+        .product-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 30px; }
+
+        .card { background: white; border-radius: 24px; overflow: hidden; box-shadow: 0 10px 30px rgba(0,0,0,0.05); transition: all 0.4s ease; position: relative; border: 1px solid rgba(0,0,0,0.03); }
+        .card:hover { transform: translateY(-10px); }
+        
+        .img-wrap { width: 100%; height: 250px; background: #f0f0f0; display: flex; align-items: center; justify-content: center; }
+        .img-wrap img { width: 100%; height: 100%; object-fit: cover; }
+
+        .info { padding: 25px; }
+        .price-tag { background: #e8f8f0; color: var(--primary); display: inline-block; padding: 5px 15px; border-radius: 10px; font-weight: 800; font-size: 1.2rem; margin-bottom: 15px; }
+
+        .del-btn { position: absolute; top: 15px; right: 15px; background: #ff4757; color: white; border: none; width: 35px; height: 35px; border-radius: 12px; cursor: pointer; display: none; z-index: 10; }
+
+        footer { text-align: center; padding: 60px 20px; color: #a0a0a0; }
+    </style>
+</head>
+<body>
+
+<header>
+    <h1>МАЗИН</h1>
+    <p>Твой личный маркетплейс</p>
+</header>
+
+<div class="search-container">
+    <input type="text" id="searchInput" placeholder="Поиск товаров..." oninput="renderProducts()">
+</div>
+
+<button class="admin-trigger" onclick="toggleAdmin()">⚙️</button>
+
+<div id="adminPanel" class="admin-panel">
+    <h2 style="margin:0 0 20px">Новый товар</h2>
+    <input type="text" id="pName" placeholder="Название">
+    <input type="number" id="pPrice" placeholder="Цена (грн)">
+    <input type="text" id="pLoc" placeholder="Где купить?">
+    <div style="margin: 10px 0;">
+        <label style="font-size: 13px; color: #666;">Фото товара:</label>
+        <input type="file" id="pImgFile" accept="image/*">
+    </div>
+    <button class="add-btn" onclick="saveProduct()">Добавить на витрину</button>
+</div>
+
+<div class="container">
+    <div class="product-grid" id="grid"></div>
+</div>
+
+<footer>&copy; 2026 МАЗИН</footer>
+
+<script>
+    // Твой конфиг Firebase
+    const firebaseConfig = {
+        apiKey: "AIzaSyDl_0o4K1OfVhISfRt49nq1zhAqWjq7Zxg",
+        authDomain: "mazin-shop-ee054.firebaseapp.com",
+        databaseURL: "https://mazin-shop-ee054-default-rtdb.europe-west1.firebasedatabase.app",
+        projectId: "mazin-shop-ee054",
+        storageBucket: "mazin-shop-ee054.firebasestorage.app",
+        messagingSenderId: "882802145984",
+        appId: "1:882802145984:web:f380dcbb3e0fb59f634b25"
+    };
+
+    firebase.initializeApp(firebaseConfig);
+    const db = firebase.database();
+
+    let isAdmin = false;
+    let allProducts = {};
+
+    // Загрузка товаров из облака
+    db.ref('products').on('value', (snapshot) => {
+        allProducts = snapshot.val() || {};
+        renderProducts();
+    });
+
+    function toggleAdmin() {
+        if(isAdmin) {
+            const panel = document.getElementById('adminPanel');
+            panel.style.display = panel.style.display === 'block' ? 'none' : 'block';
+            return;
+        }
+        
+        let pass = prompt("Пароль администратора:");
+        // Используем функцию из config.js
+        if (checkAccess(pass)) { 
+            isAdmin = true;
+            document.getElementById('adminPanel').style.display = 'block';
+            renderProducts(); 
+            alert("Доступ разрешен, Сигма!");
+        } else {
+            alert("Неверный пароль!");
+        }
+    }
+
+    function saveProduct() {
+        const name = document.getElementById('pName').value;
+        const price = document.getElementById('pPrice').value;
+        const loc = document.getElementById('pLoc').value;
+        const fileInput = document.getElementById('pImgFile');
+
+        if (!name || !price || !fileInput.files[0]) return alert("Заполни всё!");
+
+        const reader = new FileReader();
+        reader.onload = function(e) {
+            const newRef = db.ref('products').push();
+            newRef.set({
+                id: newRef.key,
+                name: name,
+                price: price,
+                location: loc,
+                image: e.target.result
+            }).then(() => {
+                document.getElementById('adminPanel').style.display = 'none';
+            });
+        };
+        reader.readAsDataURL(fileInput.files[0]);
+    }
+
+    function renderProducts() {
+        const grid = document.getElementById('grid');
+        const searchTerm = document.getElementById('searchInput').value.toLowerCase();
+        grid.innerHTML = '';
+
+        Object.values(allProducts).filter(p => p.name.toLowerCase().includes(searchTerm)).forEach((p) => {
+            const card = document.createElement('div');
+            card.className = 'card';
+            card.innerHTML = `
+                <button class="del-btn" style="display:${isAdmin ? 'block' : 'none'}" onclick="deleteProduct('${p.id}')">✕</button>
+                <div class="img-wrap"><img src="${p.image}"></div>
+                <div class="info">
+                    <div class="price-tag">${p.price} грн</div>
+                    <h3>${p.name}</h3>
+                    <div style="color:#999; font-size:14px">📍 ${p.location}</div>
+                </div>
+            `;
+            grid.appendChild(card);
+        });
+    }
+
+    function deleteProduct(id) {
+        if(confirm("Удалить навсегда?")) {
+            db.ref('products/' + id).remove();
+        }
+    }
+</script>
+</body>
+</html>
